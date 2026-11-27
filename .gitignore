@@ -1,0 +1,59 @@
+
+# Virtual Environment
+.venv/
+venv/
+env/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# IDE Settings
+.vscode/
+.idea/
+
+# Operating System Files
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Environment Variables and Secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Temporary Files
+*.tmp
+*.bak
+temp/
+
+# Model Weights
+*.pt
+*.onnx
+*.engine
+
+# Uploaded Images and Videos
+uploads/
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.avi
+
+# Test and Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Build Files
+build/
+dist/
+*.egg-info/
