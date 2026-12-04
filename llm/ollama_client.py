@@ -1,16 +1,11 @@
-
 import requests
 
 
 class OllamaClient:
 
-    def __init__(
-        self,
-        model="qwen3:4b",
-        url="http://localhost:11434/api/generate"
-    ):
-        self.model = model
-        self.url = url
+    def __init__(self):
+        self.url = "http://localhost:11434/api/generate"
+        self.model = "qwen3:4b"
 
     def generate(self, prompt):
 
@@ -31,4 +26,6 @@ class OllamaClient:
 
         response.raise_for_status()
 
-        return response.json().get("response", "")
+        data = response.json()
+
+        return data["response"]

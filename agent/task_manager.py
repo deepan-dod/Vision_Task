@@ -1,5 +1,7 @@
-
+import math
 import time
+
+import cv2
 
 
 class TaskManager:
@@ -9,137 +11,368 @@ class TaskManager:
         detector,
         scene,
         verifier,
-        object_search_timeout=20
+        search_timeout=20.0
     ):
 
         self.detector = detector
         self.scene = scene
         self.verifier = verifier
-
-        self.object_search_timeout = object_search_timeout
+        self.search_timeout = search_timeout
 
         self.task = None
-        self.search_start_time = None
 
-        self.object_found = False
         self.finished = False
         self.result = None
 
-    def start_task(self, task):
+        self.object_found = False
+
+        self.missing_since = None
+
+    def start(
+        self,
+        task
+    ):
 
         self.task = task
 
-        self.search_start_time = time.time()
-
-        self.object_found = False
         self.finished = False
         self.result = None
 
+        self.object_found = False
+
+        self.missing_since = None
+
         self.verifier.reset()
 
-    def finish(self, result):
+        print()
+        print("=" * 60)
+        print("TASK")
+        print("=" * 60)
 
-        self.finished = True
-        self.result = result
+        print(
+            f"Object      : {task['object']}"
+        )
 
-        return result
+        print(
+            f"Destination : {task['destination']}"
+        )
 
-    def process(self, frame, detections):
+        print("=" * 60)
 
-        if self.task is None or self.finished:
-            return self.result
+    def process(
+        self,
+        frame,
+        detections
+    ):
 
-        target_name = self.task["object"].lower()
-        destination = self.task["destination"].upper()
+        if self.finished:
 
-        target_detection = None
+            return frame
 
-        # Find the requested object.
-        for detection in detections:
+        target = self._find_target(
+            detections
+        )
 
-            detected_name = detection["class"].lower()
+        destination = (
+            self.task["destination"]
+            .upper()
+        )
 
-            if (
-                target_name in detected_name
-                or detected_name in target_name
-            ):
-                target_detection = detection
-                break
+        # -----------------------------------------------
+        # Object not detected
+        # -----------------------------------------------
 
-        # Object search stage.
-        if not self.object_found:
+        if target is None:
 
-            if target_detection is None:
+            if self.missing_since is None:
 
-                elapsed = time.time() - self.search_start_time
+                self.missing_since = time.monotonic()
 
-                if elapsed >= self.object_search_timeout:
-
-                    return self.finish({
-                        "status": "failed",
-                        "reason": "object_not_found",
-                        "object": target_name,
-                        "destination": destination,
-                        "message": f"No {target_name} found in the camera view."
-                    })
-
-                return None
-
-            self.object_found = True
-
-            print(f"[FOUND] {target_name}")
-
-        # If target temporarily disappears, wait for it again.
-        if target_detection is None:
+            elapsed = time.monotonic() - self.missing_since
 
             self.verifier.reset()
-            return None
 
-        target_bbox = target_detection["bbox"]
+            # Wait up to search_timeout seconds (default 20s)
+            # before declaring the object missing and exiting.
+            if elapsed >= self.search_timeout:
 
-        # Check if another detected object occupies the destination.
-        for detection in detections:
+                message = (
+                    f"No {self.task['object']} "
+                    f"found in the camera view."
+                )
 
-            if detection is target_detection:
-                continue
+                self._status(
+                    frame,
+                    message
+                )
 
-            other_name = detection["class"].lower()
+                self._fail(
+                    "object_not_found",
+                    message
+                )
 
-            if other_name in ("person", "human"):
-                continue
+                return frame
 
-            other_bbox = detection["bbox"]
+            remaining = max(
+                1,
+                math.ceil(self.search_timeout - elapsed)
+            )
 
-            if self.scene.contains_bbox(destination, other_bbox):
+            self._status(
+                frame,
+                f"Searching for {self.task['object']}... ({remaining}s)"
+            )
 
-                return self.finish({
-                    "status": "failed",
-                    "reason": "destination_occupied",
-                    "object": target_name,
-                    "destination": destination,
-                    "message": f"Destination {destination} is occupied."
-                })
+            return frame
 
-        # Check whether the requested object has entered the polygon.
+        self.object_found = True
+        self.missing_since = None
+
+        bbox = target["bbox"]
+
+        # -----------------------------------------------
+        # Destination occupancy
+        # -----------------------------------------------
+
+        occupied = self._destination_occupied(
+            detections,
+            destination,
+            target
+        )
+
+        if (
+            not self.object_found
+            and occupied
+        ):
+
+            self._fail(
+                "destination_occupied",
+                f"Destination {destination} "
+                f"is occupied."
+            )
+
+            return frame
+
+        # -----------------------------------------------
+        # Draw requested object
+        # -----------------------------------------------
+
+        x1, y1, x2, y2 = bbox
+
+        cv2.rectangle(
+            frame,
+            (x1, y1),
+            (x2, y2),
+            (0, 255, 0),
+            3
+        )
+
+        cv2.putText(
+            frame,
+            (
+                f"{target['label']} "
+                f"{target['confidence']:.2f}"
+            ),
+            (x1, max(25, y1 - 10)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 0),
+            2
+        )
+
+        # -----------------------------------------------
+        # Check destination
+        # -----------------------------------------------
+
         inside = self.scene.contains_bbox(
             destination,
-            target_bbox
+            bbox
         )
 
-        # Verify that the object remains stable.
-        stable = self.verifier.update(
-            target_bbox,
-            inside
+        if inside:
+
+            verified = self.verifier.update(
+                bbox,
+                True
+            )
+
+            if verified:
+
+                self._success()
+
+            else:
+
+                self._status(
+                    frame,
+                    (
+                        f"{self.task['object']} "
+                        f"in {destination} - "
+                        f"verifying..."
+                    )
+                )
+
+        else:
+
+            self.verifier.update(
+                bbox,
+                False
+            )
+
+            self._status(
+                frame,
+                (
+                    f"Move "
+                    f"{self.task['object']} "
+                    f"to {destination}"
+                )
+            )
+
+        return frame
+
+    def _find_target(
+        self,
+        detections
+    ):
+
+        requested = (
+            self.task["object"]
+            .lower()
         )
 
-        if stable:
+        matches = []
 
-            return self.finish({
-                "status": "success",
-                "action": "place",
-                "object": target_name,
-                "destination": destination,
-                "message": f"{target_name.capitalize()} successfully placed in {destination}"
-            })
+        for detection in detections:
 
-        return None
+            label = detection[
+                "label"
+            ].lower()
+
+            if (
+                label == requested
+                or requested in label
+                or label in requested
+            ):
+
+                matches.append(
+                    detection
+                )
+
+        if not matches:
+
+            return None
+
+        return max(
+            matches,
+            key=lambda x: x["confidence"]
+        )
+
+    def _destination_occupied(
+        self,
+        detections,
+        destination,
+        target
+    ):
+
+        for detection in detections:
+
+            if detection is target:
+
+                continue
+
+            label = detection[
+                "label"
+            ].lower()
+
+            if label in [
+                "person",
+                "human"
+            ]:
+
+                continue
+
+            if self.scene.contains_bbox(
+                destination,
+                detection["bbox"]
+            ):
+
+                return True
+
+        return False
+
+    def _status(
+        self,
+        frame,
+        text
+    ):
+
+        cv2.rectangle(
+            frame,
+            (0, 0),
+            (frame.shape[1], 60),
+            (20, 20, 20),
+            -1
+        )
+
+        cv2.putText(
+            frame,
+            text,
+            (20, 40),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.75,
+            (255, 255, 255),
+            2
+        )
+
+    def _success(self):
+
+        self.finished = True
+
+        self.result = {
+            "status": "success",
+            "action": self.task["action"],
+            "object": self.task["object"],
+            "destination": self.task["destination"],
+            "message": (
+                f"{self.task['object'].capitalize()} "
+                f"successfully placed in "
+                f"{self.task['destination'].upper()}"
+            )
+        }
+
+        print()
+        print("=" * 60)
+        print("SUCCESS")
+        print("=" * 60)
+
+        print(self.result)
+
+        print("=" * 60)
+
+    def _fail(
+        self,
+        reason,
+        message
+    ):
+
+        self.finished = True
+
+        self.result = {
+            "status": "failed",
+            "reason": reason,
+            "object": self.task["object"],
+            "destination": self.task["destination"],
+            "message": message
+        }
+
+        print()
+        print("=" * 60)
+        print("FAILED")
+        print("=" * 60)
+
+        print(self.result)
+
+        print("=" * 60)
+
+    def get_result(self):
+
+        return self.result

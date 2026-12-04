@@ -1,52 +1,149 @@
-
 import torch
+
 from ultralytics import YOLO
 
 
 class ObjectDetector:
 
-    def __init__(self, model_path="yolov8s-worldv2.pt"):
+    def __init__(self):
 
-        self.device = 0 if torch.cuda.is_available() else "cpu"
+        print()
+        print("=" * 60)
+        print("Loading YOLO-World")
+        print("=" * 60)
 
-        print(
-            "Using GPU" if self.device == 0 else "Using CPU"
+        # --------------------------------------------------
+        # Check GPU
+        # --------------------------------------------------
+
+        if torch.cuda.is_available():
+
+            self.device = 0
+
+            gpu_name = torch.cuda.get_device_name(0)
+
+            print(
+                f"GPU detected: {gpu_name}"
+            )
+
+        else:
+
+            self.device = "cpu"
+
+            print(
+                "WARNING: CUDA GPU not detected."
+            )
+
+            print(
+                "Using CPU."
+            )
+
+        # --------------------------------------------------
+        # Load YOLO-World
+        # --------------------------------------------------
+
+        self.model = YOLO(
+            "yolov8s-worldv2.pt"
         )
 
-        self.model = YOLO(model_path)
+        print(
+            "YOLO-World model loaded."
+        )
+
+        print(
+            f"Using device: {self.device}"
+        )
+
+        print("=" * 60)
 
     def set_classes(self, classes):
-        self.model.set_classes(classes)
 
-    def detect(self, frame):
+        # Remove duplicates
+        classes = list(
+            dict.fromkeys(
+                classes
+            )
+        )
+
+        print()
+        print(
+            "Vision vocabulary:"
+        )
+
+        for item in classes:
+
+            print(
+                f"  - {item}"
+            )
+
+        self.model.set_classes(
+            classes
+        )
+
+    def detect(
+        self,
+        frame,
+        confidence=0.20
+    ):
 
         results = self.model.predict(
-            frame,
-            conf=0.25,
+            source=frame,
+            conf=confidence,
             device=self.device,
             verbose=False
         )
 
         detections = []
 
-        for result in results:
+        if not results:
 
-            if result.boxes is None:
-                continue
+            return detections
 
-            for box in result.boxes:
+        result = results[0]
 
-                x1, y1, x2, y2 = map(
-                    int,
-                    box.xyxy[0].tolist()
-                )
+        if result.boxes is None:
 
-                class_id = int(box.cls[0])
+            return detections
 
-                detections.append({
-                    "class": self.model.names[class_id],
-                    "confidence": float(box.conf[0]),
-                    "bbox": (x1, y1, x2, y2)
-                })
+        names = result.names
+
+        for box in result.boxes:
+
+            xyxy = (
+                box.xyxy[0]
+                .detach()
+                .cpu()
+                .numpy()
+            )
+
+            x1, y1, x2, y2 = map(
+                int,
+                xyxy
+            )
+
+            confidence_value = float(
+                box.conf[0]
+            )
+
+            class_id = int(
+                box.cls[0]
+            )
+
+            label = names[
+                class_id
+            ]
+
+            detections.append(
+                {
+                    "label": label.lower(),
+                    "confidence": confidence_value,
+                    "bbox": (
+                        x1,
+                        y1,
+                        x2,
+                        y2
+                    )
+                }
+            )
 
         return detections

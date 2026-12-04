@@ -3,3 +3,5 @@ opencv-python
 requests
 numpy
 torch
+torchvision
+clip @ git+https://github.com/ultralytics/CLIP.git

@@ -1,85 +1,120 @@
-
 import json
+
 import cv2
 import numpy as np
 
 
 class SceneManager:
 
-    def __init__(self, config_path="config/regions.json"):
+    def __init__(
+        self,
+        config_path="config/regions.json"
+    ):
 
-        with open(config_path, "r") as file:
-            config = json.load(file)
+        self.config_path = config_path
 
         self.regions = {}
 
-        for name, points in config["regions"].items():
+        self._load()
 
-            self.regions[name.upper()] = np.array(
-                points,
-                dtype=np.int32
-            ).reshape((-1, 1, 2))
+    def _load(self):
 
-    def exists(self, destination):
-        return destination.upper() in self.regions
+        with open(
+            self.config_path,
+            "r",
+            encoding="utf-8"
+        ) as file:
+
+            data = json.load(file)
+
+        self.regions = data.get(
+            "regions",
+            {}
+        )
+
+    def exists(self, name):
+
+        return name.upper() in self.regions
+
+    def get(self, name):
+
+        return self.regions.get(
+            name.upper()
+        )
 
     def draw(self, frame):
 
-        for name, polygon in self.regions.items():
+        for name, data in self.regions.items():
+
+            polygon = np.array(
+                data["polygon"],
+                dtype=np.int32
+            )
 
             cv2.polylines(
                 frame,
                 [polygon],
                 True,
-                (0, 255, 0),
-                2
+                (255, 255, 0),
+                3
             )
 
-            x, y = polygon[0][0]
+            x, y = polygon[0]
 
             cv2.putText(
                 frame,
                 name,
-                (int(x), int(y) - 10),
+                (x, y - 10),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 0),
-                2
+                1.0,
+                (255, 255, 0),
+                3
             )
 
-    def contains_point(self, destination, point):
+        return frame
 
-        destination = destination.upper()
+    def contains_bbox(
+        self,
+        region_name,
+        bbox
+    ):
 
-        if destination not in self.regions:
-            return False
-
-        result = cv2.pointPolygonTest(
-            self.regions[destination],
-            (float(point[0]), float(point[1])),
-            False
+        region = self.get(
+            region_name
         )
 
-        return result >= 0
+        if region is None:
 
-    def placement_point(self, bbox):
+            return False
+
+        polygon = np.array(
+            region["polygon"],
+            dtype=np.int32
+        )
 
         x1, y1, x2, y2 = bbox
 
-        # Bottom-center of the detected object.
-        return (
-            (x1 + x2) / 2,
-            y2
-        )
+        corners = [
+            (x1, y1),
+            (x2, y1),
+            (x1, y2),
+            (x2, y2)
+        ]
 
-    def contains_bbox(self, destination, bbox):
+        inside = 0
 
-        point = self.placement_point(bbox)
+        for point in corners:
 
-        return self.contains_point(
-            destination,
-            point
-        )
+            result = cv2.pointPolygonTest(
+                polygon,
+                point,
+                False
+            )
 
-    def get_polygon(self, destination):
-        return self.regions.get(destination.upper())
+            if result >= 0:
+
+                inside += 1
+
+        # At least 3 of 4 corners
+        # must be inside.
+        return inside >= 3

@@ -1,4 +1,3 @@
-
 # Virtual Environment
 .venv/
 venv/
@@ -8,6 +7,7 @@ env/
 __pycache__/
 *.py[cod]
 *.pyo
+*.pyd
 
 # IDE Settings
 .vscode/
@@ -32,10 +32,14 @@ logs/
 *.bak
 temp/
 
-# Model Weights
+# Model Weights and Outputs
 *.pt
+*.pth
 *.onnx
 *.engine
+*.safetensors
+weights/
+runs/
 
 # Uploaded Images and Videos
 uploads/
@@ -57,3 +61,4 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+

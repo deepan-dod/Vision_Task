@@ -1,60 +1,105 @@
-
-import json
 import re
+
+from llm.ollama_client import OllamaClient
 
 
 class CommandParser:
 
-    def __init__(self, ollama):
-        self.ollama = ollama
+    def __init__(self):
+
+        self.client = OllamaClient()
 
     def parse(self, command):
 
         prompt = f"""
-You are a task command parser.
+You are the command parser for a computer vision system.
 
-Extract the following fields from the user's command:
-- action
-- object
-- destination
+The system understands commands where a person wants to move
+an object to a named destination.
 
-Return ONLY valid JSON.
+Extract:
 
-Example:
-Command: Take the phone and place it on A.
+action
+object
+destination
 
-Output:
-{{
-    "action": "place",
-    "object": "phone",
-    "destination": "A"
-}}
+The action must be:
 
-User command: {command}
+place
+
+Return ONLY:
+
+action: place
+object: <object>
+destination: <destination>
+
+Examples:
+
+Take the phone and place it on B
+
+action: place
+object: phone
+destination: B
+
+Put the pen in A
+
+action: place
+object: pen
+destination: A
+
+Move the book to B
+
+action: place
+object: book
+destination: B
+
+Do not provide explanations.
+
+User command:
+{command}
 """
 
-        response = self.ollama.generate(prompt)
+        response = self.client.generate(prompt)
 
-        # Extract JSON if the model adds extra text.
-        match = re.search(r"\{.*\}", response, re.DOTALL)
+        return self._extract(response)
 
-        if not match:
-            raise ValueError("Qwen did not return valid JSON.")
+    def _extract(self, response):
 
-        data = json.loads(match.group())
+        action = re.search(
+            r"action\s*:\s*(.+)",
+            response,
+            re.IGNORECASE
+        )
 
-        action = str(data.get("action", "")).strip().lower()
-        object_name = str(data.get("object", "")).strip()
-        destination = str(data.get("destination", "")).strip().upper()
+        object_name = re.search(
+            r"object\s*:\s*(.+)",
+            response,
+            re.IGNORECASE
+        )
 
-        if action != "place":
-            raise ValueError("Only the place action is supported.")
+        destination = re.search(
+            r"destination\s*:\s*(.+)",
+            response,
+            re.IGNORECASE
+        )
 
-        if not object_name or not destination:
-            raise ValueError("Object or destination is missing.")
+        if not action:
+            raise ValueError(
+                f"Could not extract action.\nQwen response:\n{response}"
+            )
+
+        if not object_name:
+            raise ValueError(
+                f"Could not extract object.\nQwen response:\n{response}"
+            )
+
+        if not destination:
+            raise ValueError(
+                f"Could not extract destination.\nQwen response:\n{response}"
+            )
 
         return {
-            "action": action,
-            "object": object_name,
-            "destination": destination
+            "action": action.group(1).strip().lower(),
+            "object": object_name.group(1).strip().lower(),
+            "destination": destination.group(1).strip().upper()
         }

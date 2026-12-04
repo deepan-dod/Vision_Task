@@ -17,15 +17,14 @@ The system interprets the command, searches for the requested object through a l
 
 ## Features
 
-- **Natural Language Understanding:** Uses Qwen 3 4B through Ollama to interpret user commands.
-- **Open-Vocabulary Object Detection:** Uses YOLO-World to detect requested objects.
-- **Live Camera Processing:** Captures and processes real-time video using OpenCV.
-- **Polygon-Based Regions:** Defines placement areas such as A and B using custom polygon coordinates.
-- **Object Search:** Provides up to 20 seconds to locate the requested object.
-- **Destination Occupancy Detection:** Checks whether another detected object occupies the destination.
-- **Placement Verification:** Verifies that the requested object is inside the destination polygon and remains stable across multiple frames.
+- **Natural Language Understanding:** Uses Qwen 3 4B (`qwen3:4b`) through Ollama to interpret user placement commands.
+- **Open-Vocabulary Object Detection:** Uses YOLO-World (`yolov8s-worldv2.pt`) to detect requested objects.
+- **Live Camera Processing:** Captures and processes real-time video (1280×720) using OpenCV.
+- **Polygon-Based Regions:** Defines placement areas such as `A` and `B` using custom polygon coordinates in `config/regions.json`.
+- **Object Search Timeout:** Searches the live camera feed for up to 20 seconds; if the requested object is not found, reports that it is missing and exits.
+- **Placement Verification:** Verifies that at least 3 of the 4 corners of the object's bounding box are inside the destination polygon and remain stable across 15 consecutive frames.
 - **GPU/CPU Support:** Automatically selects CUDA when available or falls back to CPU.
-- **Structured Results:** Returns success or failure information in JSON format.
+- **Structured Results:** Prints success or failure results in JSON format.
 
 ## Technology Stack
 
@@ -43,9 +42,11 @@ The system interprets the command, searches for the requested object through a l
 ## Project Architecture
 
 ```text
-Vision_Task/
+Vision Task/
 │
+├── .gitignore
 ├── main.py
+├── README.md
 ├── requirements.txt
 │
 ├── camera/
@@ -74,13 +75,13 @@ Vision_Task/
 ## System Workflow
 
 1. **User Command:** The user enters a natural-language placement instruction.
-2. **Command Parsing:** Qwen 3 4B extracts the action, object, and destination.
-3. **Object Detection:** YOLO-World searches for the requested object using the live camera.
-4. **Object Search Timeout:** The system allows up to 20 seconds to find the requested object.
-5. **Destination Validation:** The system checks whether another detected object occupies the target polygon.
-6. **Placement Detection:** The system checks whether the requested object's bottom-center point enters the destination polygon.
-7. **Stability Verification:** The system checks the object's position across multiple frames.
-8. **Task Result:** The system returns a structured success or failure response.
+2. **Command Parsing:** Qwen 3 4B extracts `action`, `object`, and `destination` (currently only the `place` action is supported).
+3. **Destination Validation:** The system verifies that the destination exists in `config/regions.json`.
+4. **Object Detection:** YOLO-World searches for the requested object in the live camera feed.
+5. **Object Search Timeout:** The system allows up to 20 seconds to locate the requested object. If it is not found within 20 seconds, it displays a not-found message, prints the failure JSON, and exits.
+6. **Placement Detection:** The system checks whether at least 3 of the 4 corners of the requested object's bounding box are inside the destination polygon.
+7. **Stability Verification:** The system checks that the object stays inside the destination for 15 consecutive frames with minimal movement (center Manhattan displacement ≤ 30 px).
+8. **Task Result:** The system displays the result, closes the camera window, and prints a structured JSON response before exiting.
 
 ## Installation
 
@@ -105,6 +106,8 @@ Activate it on Windows:
 
 ### 3. Install Dependencies
 
+Ensure `git` is installed (required by the OpenAI/Ultralytics CLIP dependency), then run:
+
 ```bash
 pip install -r requirements.txt
 ```
@@ -121,10 +124,10 @@ Pull the Qwen 3 4B model:
 ollama pull qwen3:4b
 ```
 
-Start the model:
+Start the Ollama server (if not already running as a background service):
 
 ```bash
-ollama run qwen3:4b
+ollama serve
 ```
 
 The application communicates with Ollama through its local API:
@@ -146,8 +149,10 @@ python main.py
 Enter a command when prompted:
 
 ```text
-Enter your task: Take the phone and place it on A.
+Enter command: Take the phone and place it on A.
 ```
+
+Press `Q` or `ESC` in the camera window at any time to stop early.
 
 ## Polygon-Based Placement Regions
 
@@ -164,18 +169,22 @@ Example:
 ```json
 {
     "regions": {
-        "A": [
-            [200, 300],
-            [500, 300],
-            [500, 600],
-            [200, 600]
-        ],
-        "B": [
-            [700, 300],
-            [1000, 300],
-            [1000, 600],
-            [700, 600]
-        ]
+        "A": {
+            "polygon": [
+                [100, 200],
+                [400, 200],
+                [400, 500],
+                [100, 500]
+            ]
+        },
+        "B": {
+            "polygon": [
+                [800, 200],
+                [1100, 200],
+                [1100, 500],
+                [800, 500]
+            ]
+        }
     }
 }
 ```
@@ -191,10 +200,10 @@ Adjust these coordinates according to the actual camera view and desired placeme
 
 ## Hardware Requirements
 
-- Windows, Linux, or another supported Python environment.
+- Windows (camera capture currently uses `cv2.CAP_DSHOW`; adjust `camera/camera_manager.py` for Linux/macOS backends).
 - Python 3.11 recommended.
 - Laptop camera or USB camera.
-- Sufficient RAM to run the local LLM and object detection model.
+- Sufficient RAM to run the local LLM (`qwen3:4b`) and object detection model (`yolov8s-worldv2.pt`).
 - NVIDIA GPU recommended for faster object detection, but CPU execution is supported.
 
 ## Result Examples
